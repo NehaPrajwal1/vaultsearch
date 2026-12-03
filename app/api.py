@@ -105,11 +105,19 @@ async def response_headers(request: Request, call_next):
     return response
 
 
+def available_modes(request: Request) -> list[str]:
+    if getattr(request.app.state, "search_only", False):
+        return ["bm25"]
+    if getattr(request.app.state.retriever, "reranker", None) is None:
+        return [mode for mode in RETRIEVAL_MODES if mode != "hybrid+rerank"]
+    return RETRIEVAL_MODES
+
+
 @app.get("/health")
 def health(request: Request) -> dict:
     search_only = getattr(request.app.state, "search_only", False)
     return {"status": "ok", "search_only": search_only,
-            "retrieval_modes": ["bm25"] if search_only else RETRIEVAL_MODES,
+            "retrieval_modes": available_modes(request),
             "model_readiness": "not_checked"}
 
 
@@ -142,9 +150,12 @@ def search(payload: SearchRequest, request: Request, user: str = Depends(trusted
 
     modes: dict[str, dict] = {}
     allowed = 0
-    requested = RETRIEVAL_MODES if payload.mode == "all" else [payload.mode]
-    if getattr(request.app.state, "search_only", False) and requested != ["bm25"]:
+    available = available_modes(request)
+    requested = available if payload.mode == "all" else [payload.mode]
+    if getattr(request.app.state, "search_only", False) and payload.mode != "bm25":
         raise HTTPException(409, "Search-only mode supports bm25. Choose keyword search.")
+    if payload.mode == "hybrid+rerank" and payload.mode not in available:
+        raise HTTPException(409, "Reranking is disabled. Choose hybrid search.")
     for mode in requested:
         try:
             result = retriever.search(user, payload.query, top_n=payload.top_n, mode=mode)
