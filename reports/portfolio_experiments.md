@@ -37,3 +37,18 @@ The cloud job provisioned the repository Terraform resources on LocalStack 4.12.
 ## Live answers and citations
 
 The [default model run](https://github.com/NehaPrajwal1/vaultsearch/actions/runs/47171139917#summary-144484512140) used the actual API, Ollama, Gemma 3 4B and the application's ordinary time limits on a four-vCPU hosted runner. All four permitted questions returned synthesis unavailable. Answer coverage was 0/4 and citation precision was undefined because the system returned zero citations. An earlier run encountered a transient connection reset while starting Ollama. The workflow now retries startup readiness before attempting inference.
+
+The [paired CPU study](https://github.com/NehaPrajwal1/vaultsearch/actions/runs/47172477374) repeated the four questions with the same user and API. The default 4B profile again produced zero drafts. Gemma 3 1B with a 150-second per-call timeout and 480-second request budget produced four drafts. Both model size and time budget changed, so their individual effects cannot be isolated. Only the experiment server received the extended budget.
+
+| Staff question | Main fact in the 1B draft | Returned citations |
+|---|---|---:|
+| Onboarding buddy | Peer for the first month. The answer also appended an irrelevant staging acceptance criterion. | 0 |
+| PTO allowance | 25 days per year plus public holidays | 0 |
+| Annual offsite | Lisbon during the second week of September | 0 |
+| Office network refresh | Replace all access points over two weekends | 0 |
+
+The review compared the main facts against the permitted synthetic corpus. Four of four agreed on the central fact, three of four answered without the irrelevant addition, and zero of four included a citation. Citation coverage was 0%; citation precision has no denominator. Agreement with a known fact does not provide source attribution to the reader. Keep generated answers experimental. The four ordinary questions also provide no evidence about resistance to malicious input.
+
+## Reproduce on GitHub
+
+Use the Portfolio experiments workflow on Ubuntu with Python 3.12. Its six jobs cover keyword scaling, ranking, default answers, the smaller CPU generation profile, Docker and LocalStack. The workflow records the measured commit, runner CPU, timings, per-query rankings and returned answers in the run summary. Historical numbers above refer to their linked runs; fresh runners and model revisions can change measurements.
