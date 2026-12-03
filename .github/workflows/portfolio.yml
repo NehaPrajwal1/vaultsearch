@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        study: [keyword, ranking, answers, docker, cloud]
+        study: [keyword, ranking, answers, answers-cpu, docker, cloud]
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -22,6 +22,7 @@ jobs:
       OMP_NUM_THREADS: '2'
       OPENBLAS_NUM_THREADS: '2'
       TOKENIZERS_PARALLELISM: 'false'
+      OLLAMA_MODEL: ${{ matrix.study == 'answers-cpu' && 'gemma3:1b' || 'gemma3:4b' }}
       STUDY: ${{ matrix.study }}
     steps:
       - uses: actions/checkout@v7
@@ -38,23 +39,23 @@ jobs:
       - name: Install search dependencies
         run: python -m pip install -r requirements-search.txt
       - name: Install CPU model dependencies
-        if: matrix.study == 'ranking' || matrix.study == 'answers' || matrix.study == 'cloud'
+        if: matrix.study == 'ranking' || startsWith(matrix.study, 'answers') || matrix.study == 'cloud'
         run: |
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -r requirements.txt -r cloud/requirements.txt
       - name: Build real search indexes
-        if: matrix.study == 'ranking' || matrix.study == 'answers'
+        if: matrix.study == 'ranking' || startsWith(matrix.study, 'answers')
         run: python indexing/build_indexes.py
       - name: Start Ollama with the project model
-        if: matrix.study == 'answers'
+        if: startsWith(matrix.study, 'answers')
         run: |
           docker run -d --name ollama -p 127.0.0.1:11434:11434 ollama/ollama
           curl --retry 15 --retry-all-errors --retry-delay 2 -fsS http://localhost:11434/api/version
-          docker exec ollama ollama pull gemma3:4b
+          docker exec ollama ollama pull "$OLLAMA_MODEL"
           docker exec ollama ollama list >> results.txt
-          curl -fsS http://localhost:11434/api/generate -d '{"model":"gemma3:4b","keep_alive":"15m"}' >/dev/null
+          curl -fsS http://localhost:11434/api/generate -d "$(jq -n --arg model "$OLLAMA_MODEL" '{model:$model,keep_alive:"15m"}')" >/dev/null
       - name: Measure search or live answers
-        if: matrix.study == 'keyword' || matrix.study == 'ranking' || matrix.study == 'answers'
+        if: matrix.study == 'keyword' || matrix.study == 'ranking' || startsWith(matrix.study, 'answers')
         run: python -m eval.portfolio "$STUDY" | tee -a results.txt
       - name: Build and start a clean Docker search image
         if: matrix.study == 'docker'
