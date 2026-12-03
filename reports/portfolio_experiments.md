@@ -29,3 +29,11 @@ Reranking improved NDCG@10 on the payments outage question from 0.6214 to 0.7975
 ## Docker startup
 
 A clean build of the search target served the UI and authenticated keyword API. The smoke check verified six returned excerpts, rejection of missing credentials and conflicting identities, absence of the finance budget in the staff response, disabled generation, and search recovery. The runner removed the test container and image after the check.
+
+## LocalStack ingestion and recovery
+
+The cloud job provisioned the repository Terraform resources on LocalStack 4.12.0 and uploaded a synthetic finance-only document to S3. The worker received the S3 notification through SQS, rebuilt the real indexes, and encountered an intentionally missing publication bucket. The harness created that bucket and expedited the delivery lease on the isolated queue. The same message ID was redelivered. A fresh retriever loaded all three published artifacts from S3 and returned the new document for finance while excluding it for general staff. This verifies the worker-to-artifact path; an already-running API process loads its indexes at startup.
+
+## Live answers and citations
+
+The [default model run](https://github.com/NehaPrajwal1/vaultsearch/actions/runs/47171139917#summary-144484512140) used the actual API, Ollama, Gemma 3 4B and the application's ordinary time limits on a four-vCPU hosted runner. All four permitted questions returned synthesis unavailable. Answer coverage was 0/4 and citation precision was undefined because the system returned zero citations. An earlier run encountered a transient connection reset while starting Ollama. The workflow now retries startup readiness before attempting inference.
