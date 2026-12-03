@@ -130,3 +130,18 @@ def test_mcp_transport_failure_hides_internal_diagnostics(monkeypatch):
     with pytest.raises(ToolError,match="could not be reached") as exc:
         mcp_server.ask("paid days")
     assert "internal-hostname" not in str(exc.value)
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_search_reports_only_loaded_modes(client, monkeypatch, enabled):
+    monkeypatch.setattr(client.app.state, "search_only", False, raising=False)
+    monkeypatch.setattr(client.app.state.retriever, "reranker", object() if enabled else None, raising=False)
+    expected = ["bm25", "vector", "hybrid"]
+    if enabled:
+        expected.append("hybrid+rerank")
+    assert client.get("/health").json()["retrieval_modes"] == expected
+    query = {"query": "pto days"}
+    comparison = client.post("/api/search", json={**query, "mode": "all"})
+    assert comparison.status_code == 200
+    assert list(comparison.json()["modes"]) == expected
+    explicit = client.post("/api/search", json={**query, "mode": "hybrid+rerank"})
+    assert explicit.status_code == (200 if enabled else 409)

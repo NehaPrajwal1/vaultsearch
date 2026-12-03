@@ -55,3 +55,25 @@ def test_entrypoint_rejects_bad_mode_before_corpus_or_index_work(tmp_path, mode,
     assert result.returncode == 2
     assert message in result.stderr
     assert not list(tmp_path.iterdir())
+
+def test_incomplete_index_triggers_rebuild(tmp_path):
+    import os
+    from pathlib import Path
+    import shutil
+    import subprocess
+
+    shell = shutil.which('sh')
+    if os.name == 'nt' or not shell:
+        pytest.skip('POSIX container startup check')
+    (tmp_path / 'data').mkdir()
+    (tmp_path / 'data/chunks.json').write_text('[]')
+    (tmp_path / 'indexes').mkdir()
+    for artifact in ('bm25.pkl', 'vectors.faiss'):
+        (tmp_path / 'indexes' / artifact).write_bytes(b'index')
+    (tmp_path / 'indexing').mkdir()
+    (tmp_path / 'indexing/build_indexes.py').write_text('raise SystemExit(47)')
+    entry = Path(__file__).resolve().parent.parent / 'docker-entrypoint.sh'
+    result = subprocess.run([shell, str(entry)], cwd=tmp_path, timeout=10,
+                            env=dict(os.environ, VAULTSEARCH_IMAGE_MODE='full',
+                                     VAULTSEARCH_SEARCH_ONLY='false'))
+    assert result.returncode == 47

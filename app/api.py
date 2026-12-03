@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -31,7 +32,9 @@ def _audit_logger() -> logging.Logger:
     logs.mkdir(exist_ok=True)
     logger = logging.getLogger("vaultsearch.audit")
     if not logger.handlers:
-        handler = logging.FileHandler(logs / "audit.jsonl")
+        handler = RotatingFileHandler(
+            logs / "audit.jsonl", maxBytes=5_000_000, backupCount=3, encoding="utf-8"
+        )
         handler.setFormatter(logging.Formatter("%(message)s"))
         logger.addHandler(handler)
         logger.setLevel(logging.INFO)
@@ -91,11 +94,30 @@ class SearchRequest(BaseModel):
     mode: str = Field(default="bm25", pattern=r"^(bm25|vector|hybrid|hybrid\+rerank|all)$")
 
 
+@app.middleware("http")
+async def response_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def available_modes(request: Request) -> list[str]:
+    if getattr(request.app.state, "search_only", False):
+        return ["bm25"]
+    if getattr(request.app.state.retriever, "reranker", None) is None:
+        return [mode for mode in RETRIEVAL_MODES if mode != "hybrid+rerank"]
+    return RETRIEVAL_MODES
+
+
 @app.get("/health")
 def health(request: Request) -> dict:
     search_only = getattr(request.app.state, "search_only", False)
     return {"status": "ok", "search_only": search_only,
-            "retrieval_modes": ["bm25"] if search_only else RETRIEVAL_MODES,
+            "retrieval_modes": available_modes(request),
             "model_readiness": "not_checked"}
 
 
@@ -128,9 +150,12 @@ def search(payload: SearchRequest, request: Request, user: str = Depends(trusted
 
     modes: dict[str, dict] = {}
     allowed = 0
-    requested = RETRIEVAL_MODES if payload.mode == "all" else [payload.mode]
-    if getattr(request.app.state, "search_only", False) and requested != ["bm25"]:
+    available = available_modes(request)
+    requested = available if payload.mode == "all" else [payload.mode]
+    if getattr(request.app.state, "search_only", False) and payload.mode != "bm25":
         raise HTTPException(409, "Search-only mode supports bm25. Choose keyword search.")
+    if payload.mode == "hybrid+rerank" and payload.mode not in available:
+        raise HTTPException(409, "Reranking is disabled. Choose hybrid search.")
     for mode in requested:
         try:
             result = retriever.search(user, payload.query, top_n=payload.top_n, mode=mode)
