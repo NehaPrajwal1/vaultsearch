@@ -46,7 +46,7 @@ def ranking(identity):
               f'p50 {statistics.median(latency):.2f} ms, p95 {percentile(latency, .95):.2f} ms')
 
 
-def answers(identity):
+def answers(identity, cpu_profile=False):
     from fastapi.testclient import TestClient
     from app.api import app
     import secrets
@@ -54,6 +54,12 @@ def answers(identity):
     os.environ.update(VAULTSEARCH_USER='user:ines', VAULTSEARCH_TOKEN=secrets.token_urlsafe(32),
                       VAULTSEARCH_SEARCH_ONLY='false')
     with TestClient(app) as client:
+        if cpu_profile:
+            from app.agents import Orchestrator
+            from app.ollama_client import OllamaClient
+            # Only the experimental test server gets the extended CPU time budget.
+            app.state.live_factory = lambda: Orchestrator(app.state.retriever, identity,
+                                                         OllamaClient(timeout=150, budget=480))
         for question, title, user in CASES:
             if user != 'user:ines':
                 continue
@@ -70,7 +76,8 @@ def answers(identity):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('experiment', choices=['keyword', 'ranking', 'answers'])
+    parser.add_argument('experiment', choices=['keyword', 'ranking', 'answers', 'answers-cpu'])
     args = parser.parse_args()
     identity = IdentityStore.load(Path('data/users_groups.json'))
-    {'keyword': keyword, 'ranking': ranking, 'answers': answers}[args.experiment](identity)
+    {'keyword': keyword, 'ranking': ranking, 'answers': answers,
+     'answers-cpu': lambda store: answers(store, cpu_profile=True)}[args.experiment](identity)
