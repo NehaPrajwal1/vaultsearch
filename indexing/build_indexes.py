@@ -12,6 +12,7 @@ import json
 import pickle
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -37,8 +38,6 @@ def main() -> None:
     print(f"Building BM25 over {len(chunks)} chunks...")
     tokenized = [tokenize(t) for t in texts]
     bm25 = BM25Okapi(tokenized)
-    with open(INDEX_DIR / "bm25.pkl", "wb") as f:
-        pickle.dump(bm25, f)
 
     print(f"Embedding with {EMBED_MODEL_NAME}...")
     model = SentenceTransformer(EMBED_MODEL_NAME)
@@ -47,9 +46,16 @@ def main() -> None:
 
     index = faiss.IndexFlatIP(emb.shape[1])
     index.add(emb)
-    faiss.write_index(index, str(INDEX_DIR / "vectors.faiss"))
-
-    (INDEX_DIR / "chunks_meta.json").write_text(json.dumps(chunks))
+    # Stage all artifacts on the index filesystem. Metadata marks a complete build.
+    with TemporaryDirectory(dir=INDEX_DIR) as temp_dir:
+        stage = Path(temp_dir)
+        with (stage / "bm25.pkl").open("wb") as output:
+            pickle.dump(bm25, output)
+        faiss.write_index(index, str(stage / "vectors.faiss"))
+        (stage / "chunks_meta.json").write_text(json.dumps(chunks), encoding="utf-8")
+        (INDEX_DIR / "chunks_meta.json").unlink(missing_ok=True)
+        for name in ("bm25.pkl", "vectors.faiss", "chunks_meta.json"):
+            (stage / name).replace(INDEX_DIR / name)
     print(f"Done. {len(chunks)} chunks indexed -> {INDEX_DIR}")
 
 
