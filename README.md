@@ -97,7 +97,9 @@ Node.js is required for the JavaScript syntax check. Each run creates a new loca
 
 **Supported portfolio demo:** local keyword search, server-bound demo identities, source inspection, and MCP forwarding.
 
-**Experimental:** generated answers, semantic retrieval/reranking, Docker and LocalStack. The recent embedding check exceeded its deadline; Docker runtime and named desktop MCP hosts remain unverified. Historical live-model findings are inconclusive and include unsafe answers. The output detector can miss attacks and withhold legitimate security quotations.
+**Measured extensions:** GitHub-hosted CPU runs compare four retrieval methods, measure keyword latency at two corpus sizes, verify clean Docker search-image startup, and exercise an S3-to-SQS LocalStack ingestion cycle through publication failure, redelivery, and permission-aware search. See the [experiment report and raw measurements](reports/portfolio_experiments.md).
+
+**Experimental:** generated answers remain sensitive to model quality, service availability, and source content. Historical live-model testing includes unsafe answers and legitimate security quotations withheld by the output detector. The live citation study uses a small synthetic question set. Named desktop MCP hosts remain unverified.
 
 Production identity providers, confidential workplace deployment, scalability and comprehensive prompt-injection resistance are outside the validated scope. [Full technical reference](docs/reference.md) · [Bounded evaluation guide](RUN_SECURITY.md)
 
