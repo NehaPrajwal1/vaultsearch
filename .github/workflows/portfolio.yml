@@ -1,0 +1,85 @@
+name: Portfolio experiments
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/portfolio-experiments]
+    paths: ['eval/portfolio.py', 'eval/cloud_cycle.py', '.github/workflows/portfolio.yml']
+permissions:
+  contents: read
+jobs:
+  experiment:
+    name: ${{ matrix.study }}
+    strategy:
+      fail-fast: false
+      matrix:
+        study: [keyword, ranking, answers, docker, cloud]
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      TOKENIZERS_PARALLELISM: 'false'
+      STUDY: ${{ matrix.study }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Capture runner information
+        run: |
+          echo "Commit $GITHUB_SHA" > results.txt
+          lscpu | grep -E '^Model name:|^CPU\(s\):' >> results.txt
+          python --version >> results.txt
+      - name: Install search dependencies
+        run: python -m pip install -r requirements-search.txt
+      - name: Install CPU model dependencies
+        if: matrix.study == 'ranking' || matrix.study == 'answers' || matrix.study == 'cloud'
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements.txt -r cloud/requirements.txt
+      - name: Build real search indexes
+        if: matrix.study == 'ranking' || matrix.study == 'answers'
+        run: python indexing/build_indexes.py
+      - name: Start Ollama with the project model
+        if: matrix.study == 'answers'
+        run: |
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 ollama/ollama
+          curl --retry 15 --retry-connrefused --retry-delay 2 -fsS http://localhost:11434/api/version
+          docker exec ollama ollama pull gemma3:4b
+          docker exec ollama ollama list >> results.txt
+          curl -fsS http://localhost:11434/api/generate -d '{"model":"gemma3:4b","keep_alive":"15m"}' >/dev/null
+      - name: Measure search or live answers
+        if: matrix.study == 'keyword' || matrix.study == 'ranking' || matrix.study == 'answers'
+        run: python -m eval.portfolio "$STUDY" | tee -a results.txt
+      - name: Build and start a clean Docker search image
+        if: matrix.study == 'docker'
+        run: |
+          python redteam/docker_smoke.py
+          cat .local-evaluations/docker-smoke-*/result.json >> results.txt
+      - uses: hashicorp/setup-terraform@v3
+        if: matrix.study == 'cloud'
+      - name: Provision isolated LocalStack services and exercise retry
+        if: matrix.study == 'cloud'
+        env:
+          AWS_ACCESS_KEY_ID: test
+          AWS_SECRET_ACCESS_KEY: test
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_ENDPOINT_URL: http://localhost:4566
+        run: |
+          docker run -d --name localstack -p 127.0.0.1:4566:4566 -e SERVICES=s3,sqs,dynamodb localstack/localstack:4.12.0
+          curl --retry 30 --retry-all-errors --retry-delay 2 -fsS http://localhost:4566/_localstack/health
+          terraform -chdir=cloud init -input=false
+          terraform -chdir=cloud apply -input=false -auto-approve
+          python -m eval.cloud_cycle | tee -a results.txt
+      - name: Publish measurements
+        if: always()
+        run: |
+          echo "### $STUDY" >> "$GITHUB_STEP_SUMMARY"
+          echo '~~~~text' >> "$GITHUB_STEP_SUMMARY"
+          cat results.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '~~~~' >> "$GITHUB_STEP_SUMMARY"
