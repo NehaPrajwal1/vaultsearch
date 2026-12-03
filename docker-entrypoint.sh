@@ -20,7 +20,7 @@ if [ ! -f data/chunks.json ]; then
 fi
 
 # Build indexes on first run (or if they are missing).
-if [ "$mode" = "false" ] && { [ ! -f indexes/vectors.faiss ] || [ ! -f indexes/bm25.pkl ]; }; then
+if [ "$mode" = "false" ] && { [ ! -f indexes/vectors.faiss ] || [ ! -f indexes/bm25.pkl ] || [ ! -s indexes/chunks_meta.json ]; }; then
   echo "Building search indexes..."
   python indexing/build_indexes.py
 fi
