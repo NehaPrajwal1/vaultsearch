@@ -49,7 +49,7 @@ jobs:
         if: matrix.study == 'answers'
         run: |
           docker run -d --name ollama -p 127.0.0.1:11434:11434 ollama/ollama
-          curl --retry 15 --retry-connrefused --retry-delay 2 -fsS http://localhost:11434/api/version
+          curl --retry 15 --retry-all-errors --retry-delay 2 -fsS http://localhost:11434/api/version
           docker exec ollama ollama pull gemma3:4b
           docker exec ollama ollama list >> results.txt
           curl -fsS http://localhost:11434/api/generate -d '{"model":"gemma3:4b","keep_alive":"15m"}' >/dev/null
@@ -82,4 +82,5 @@ jobs:
           echo "### $STUDY" >> "$GITHUB_STEP_SUMMARY"
           echo '~~~~text' >> "$GITHUB_STEP_SUMMARY"
           cat results.txt >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
           echo '~~~~' >> "$GITHUB_STEP_SUMMARY"
