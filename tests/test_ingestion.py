@@ -31,3 +31,28 @@ def test_long_document_overlaps_chunk_boundaries() -> None:
 
 def test_empty_acl_remains_empty() -> None:
     assert chunk_document(document("restricted", acl=[]))[0].allowed_principals == []
+
+
+def test_worker_retries_failed_publication_before_acknowledging(monkeypatch):
+    import json
+    import sys
+    from unittest.mock import Mock
+    import pytest
+    from cloud import ingest_worker as worker
+
+    queue = Mock()
+    queue.get_queue_url.return_value = {"QueueUrl": "queue"}
+    record = {"eventName": "ObjectCreated:Put", "s3": {
+        "bucket": {"name": worker.SOURCES_BUCKET}, "object": {"key": "sources/wiki.json"}}}
+    queue.receive_message.return_value = {"Messages": [
+        {"Body": json.dumps({"Records": [record]}), "ReceiptHandle": "receipt"}]}
+    monkeypatch.setattr(sys, "argv", ["worker", "--once"])
+    monkeypatch.setattr(worker.boto3, "client", lambda name: queue if name == "sqs" else None)
+    rebuild = Mock(side_effect=[RuntimeError("publication failed"), None])
+    monkeypatch.setattr(worker, "rebuild", rebuild)
+    with pytest.raises(RuntimeError, match="publication failed"):
+        worker.main()
+    queue.delete_message.assert_not_called()
+    worker.main()
+    assert rebuild.call_count == 2
+    queue.delete_message.assert_called_once_with(QueueUrl="queue", ReceiptHandle="receipt")
